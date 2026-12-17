@@ -187,6 +187,18 @@ details.recebidos summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 details.recebidos[open] summary { margin-bottom: 12px; }
 td.chegou label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-weight: 600; color: var(--vinho); font-size: 14px; white-space: nowrap; }
 td.chegou input { width: 18px; height: 18px; accent-color: var(--vinho); cursor: pointer; }
+.empresas-ped { display: grid; gap: 10px; margin: 6px 0 4px; }
+.emp-linha { border: 1px solid var(--linha); border-radius: 8px; padding: 10px 12px; background: var(--papel); }
+.emp-linha.venc { border-color: var(--ok); background: var(--ok-fundo); }
+.emp-topo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.emp-topo input[type=text] { flex: 1; min-width: 200px; padding: 8px 10px; border: 1px solid var(--linha); border-radius: 6px; background: var(--papel); }
+.emp-topo label.efet { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 600; color: var(--ok); cursor: pointer; white-space: nowrap; }
+.emp-topo label.efet input { width: 18px; height: 18px; accent-color: var(--ok); }
+.emp-motivo { margin-top: 8px; }
+.emp-motivo input { width: 100%; padding: 7px 10px; border: 1px solid var(--linha); border-radius: 6px; background: var(--papel); font-size: 14px; }
+.lista-emp { margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.lista-emp li { margin: 2px 0; }
+.lista-emp .motivo { color: var(--tinta-suave); font-size: 13px; }
 .editando { background: var(--vinho-claro); border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
 
 /* ---------- Navegador do Drive ---------- */
@@ -290,7 +302,7 @@ dialog .rodape { padding: 14px 22px; border-top: 1px solid var(--linha); display
   </header>
   <nav class="abas" role="tablist">
     <button role="tab" data-aba="painel" aria-selected="true">Pendências</button>
-    <button role="tab" data-aba="pedidos">Pedidos</button>
+    <button role="tab" data-aba="pedidos">Pedidos/Cotações</button>
     <button role="tab" data-aba="notas">Notas</button>
     <button role="tab" data-aba="nova">Nova nota</button>
     <button role="tab" data-aba="inventario">Inventário</button>
@@ -889,35 +901,64 @@ function textoEmail(itens) {
   const lista = itens.map((i, k) => `${k + 1}. ${i.descricao}${i.qtde ? ` (quantidade: ${i.qtde})` : ''}`).join('\n');
   return `Prezados, ${saudacao()}!\n\nSolicito orçamento para os itens descritos abaixo:\n\n${lista || '(inclua os itens)'}\n\nGrato,`;
 }
+const empresasDoPedido = p => {
+  try { const l = JSON.parse(p.empresas || '[]'); if (l.length) return l; } catch {}
+  return p.empresa ? [{ nome: p.empresa, efetivada: false, motivo: '' }] : [];
+};
+let RADIO_EMP = 0;
+const linhaEmp = e => `<div class="emp-linha ${e.efetivada ? 'venc' : ''}">
+  <div class="emp-topo">
+    <input type="text" data-emp="nome" list="dlEmpresas" value="${esc(e.nome || '')}" placeholder="Escolha da lista ou digite uma empresa nova" aria-label="Empresa">
+    <label class="efet"><input type="radio" name="efetPed" data-emp="efet" ${e.efetivada ? 'checked' : ''}> Compra efetivada</label>
+    <button type="button" class="remover" data-remover-emp aria-label="Remover empresa">×</button>
+  </div>
+  <div class="emp-motivo oculto"><input type="text" data-emp="motivo" value="${esc(e.motivo || '')}" placeholder="Por que a compra não foi feita com esta empresa? (ex.: preço maior, prazo, sem estoque)" aria-label="Motivo"></div>
+</div>`;
+function atualizarEmpresas() {
+  const linhas = [...document.querySelectorAll('#empresasPed .emp-linha')];
+  const temVenc = linhas.some(l => l.querySelector('[data-emp=efet]').checked);
+  linhas.forEach(l => {
+    const venc = l.querySelector('[data-emp=efet]').checked;
+    l.classList.toggle('venc', venc);
+    l.querySelector('.emp-motivo').classList.toggle('oculto', !temVenc || venc);
+  });
+}
 function lerPedido() {
   const f = $('#formPed');
   const itens = [...f.querySelectorAll('#itensPed tbody tr')].map(tr => {
     const [d, q] = tr.querySelectorAll('input'); return { descricao: d.value.trim(), qtde: q.value.trim() };
   }).filter(i => i.descricao);
   const proj = f.querySelector('[name=projetoPed]:checked');
-  return { id: PED.editId, projeto: proj ? proj.value : '', empresa: f.querySelector('[name=empresa]').value.trim(), data: $('#dataPed').value, itens };
+  const empresas = [...f.querySelectorAll('#empresasPed .emp-linha')].map(l => ({
+    nome: l.querySelector('[data-emp=nome]').value.trim(),
+    efetivada: l.querySelector('[data-emp=efet]').checked,
+    motivo: l.querySelector('[data-emp=motivo]').value.trim()
+  })).filter(e => e.nome);
+  return { id: PED.editId, projeto: proj ? proj.value : '', empresas, data: $('#dataPed').value, itens };
 }
 function atualizarEmail() { $('#txtEmail').value = textoEmail(lerPedido().itens); }
 function limparPedido() {
   PED.editId = null;
   const f = $('#formPed');
-  f.querySelector('[name=empresa]').value = '';
+  $('#empresasPed').innerHTML = linhaEmp({});
+  atualizarEmpresas();
   f.querySelectorAll('[name=projetoPed]').forEach(r => r.checked = false);
   f.querySelector('#itensPed tbody').innerHTML = linhaPed({}) + linhaPed({}) + linhaPed({});
   $('#dataPed').value = hojeISO();
   $('#avisoEdicao').classList.add('oculto');
-  $('#btSalvarPed').textContent = 'Salvar pedido';
+  $('#btSalvarPed').textContent = 'Salvar cotação';
   atualizarEmail();
 }
 function editarPedido(id) {
   const p = S.pedidos.find(x => x.id === id); if (!p) return;
   PED.editId = id;
   const f = $('#formPed');
-  f.querySelector('[name=empresa]').value = p.empresa;
+  $('#empresasPed').innerHTML = empresasDoPedido(p).map(linhaEmp).join('') || linhaEmp({});
+  atualizarEmpresas();
   f.querySelectorAll('[name=projetoPed]').forEach(r => r.checked = r.value === p.projeto);
   f.querySelector('#itensPed tbody').innerHTML = itensDoPedido(p).map(linhaPed).join('') + linhaPed({});
   $('#dataPed').value = p.data;
-  $('#avisoEdicao').textContent = `Editando o pedido de ${p.empresa}, feito em ${dataBR(p.data)}.`;
+  $('#avisoEdicao').textContent = `Editando a cotação de ${empresasDoPedido(p).map(e => e.nome).join(', ')}, feita em ${dataBR(p.data)}.`;
   $('#avisoEdicao').classList.remove('oculto');
   $('#btSalvarPed').textContent = 'Salvar alterações';
   atualizarEmail();
@@ -932,16 +973,21 @@ async function copiarTexto(txt) {
 function renderPedidos() {
   const el = $('#aba-pedidos');
   if (!el.dataset.pronto) {
-    el.innerHTML = `<h2>Pedidos</h2>
-      <p class="sub">Registre os pedidos de material, gere o texto do e-mail de orçamento e dê baixa quando o material chegar.</p>
+    el.innerHTML = `<h2>Pedidos/Cotações</h2>
+      <p class="sub">Registre as cotações com uma ou mais empresas, gere o texto do e-mail de orçamento, marque com qual empresa a compra foi feita e dê baixa quando o material chegar.</p>
       <form class="bloco" id="formPed">
-        <h3>Novo pedido</h3>
+        <h3>Nova cotação</h3>
         <div id="avisoEdicao" class="editando oculto"></div>
         <span class="rotulo">Projeto</span>
         <div class="escolha">${PROJETOS.map(p => `<label><input type="radio" name="projetoPed" value="${p}"><span>${p}</span></label>`).join('')}</div>
         <div class="grade">
-          <label class="campo">Empresa<input name="empresa" list="dlEmpresas" placeholder="Escolha da lista ou digite uma empresa nova" required></label>
           <label class="campo">Data do pedido<input type="date" id="dataPed" required></label>
+        </div>
+        <span class="rotulo">Empresas cotadas</span>
+        <div class="empresas-ped" id="empresasPed"></div>
+        <div class="acoes-linha" style="margin-bottom:14px">
+          <button type="button" class="botao sec peq" id="btAddEmp">Adicionar empresa</button>
+          <span class="rotulo" style="font-weight:400">Marque “Compra efetivada” na empresa escolhida; nas outras, aparece um campo para o motivo.</span>
         </div>
         <span class="rotulo">Itens</span>
         <div class="rolagem"><table class="itens" id="itensPed"><thead><tr><th>Descrição do item</th><th>Qtde</th><th></th></tr></thead><tbody></tbody></table></div>
@@ -956,14 +1002,29 @@ function renderPedidos() {
           <a class="botao sec peq" id="btMailto" href="#">Abrir no e-mail</a>
           <span style="flex:1"></span>
           <button type="button" class="botao sec" id="btLimparPed">Limpar</button>
-          <button class="botao" id="btSalvarPed">Salvar pedido</button>
+          <button class="botao" id="btSalvarPed">Salvar cotação</button>
         </div>
       </form>
       <div class="bloco" id="listaPed"></div>
       <div class="bloco"><details class="recebidos" id="recebPed"></details></div>`;
     const f = $('#formPed');
     f.addEventListener('input', atualizarEmail);
-    f.addEventListener('click', e => { if (e.target.classList.contains('remover')) { e.target.closest('tr').remove(); atualizarEmail(); } });
+    f.addEventListener('click', e => {
+      if (e.target.hasAttribute('data-remover-emp')) {
+        const linhas = f.querySelectorAll('#empresasPed .emp-linha');
+        if (linhas.length > 1) e.target.closest('.emp-linha').remove(); else e.target.closest('.emp-linha').querySelectorAll('input[type=text]').forEach(i => i.value = '');
+        atualizarEmpresas(); return;
+      }
+      if (e.target.classList.contains('remover')) { e.target.closest('tr').remove(); atualizarEmail(); }
+    });
+    f.addEventListener('change', e => { if (e.target.dataset.emp === 'efet') atualizarEmpresas(); });
+    // clicar de novo no "Compra efetivada" já marcado desmarca
+    f.addEventListener('mousedown', e => { const r = e.target.closest('label.efet')?.querySelector('input'); if (r) r.dataset.antes = r.checked; });
+    f.addEventListener('click', e => {
+      const r = e.target.closest('label.efet')?.querySelector('input');
+      if (r && e.target === r && r.dataset.antes === 'true') { r.checked = false; atualizarEmpresas(); }
+    });
+    $('#btAddEmp').onclick = () => { $('#empresasPed').insertAdjacentHTML('beforeend', linhaEmp({})); atualizarEmpresas(); $('#empresasPed .emp-linha:last-child [data-emp=nome]').focus(); };
     $('#btAddPed').onclick = () => { f.querySelector('#itensPed tbody').insertAdjacentHTML('beforeend', linhaPed({})); f.querySelector('#itensPed tbody tr:last-child input').focus(); };
     $('#btLimparPed').onclick = limparPedido;
     $('#btCopiar').onclick = () => { atualizarEmail(); copiarTexto($('#txtEmail').value); };
@@ -976,14 +1037,14 @@ function renderPedidos() {
       e.preventDefault();
       const pedido = lerPedido();
       if (!pedido.projeto) return aviso('Escolha o projeto do pedido (CNPq ou FAPERGS).');
-      if (!pedido.empresa) return aviso('Informe a empresa.');
+      if (!pedido.empresas.length) return aviso('Informe pelo menos uma empresa.');
       if (!pedido.itens.length) return aviso('Inclua pelo menos um item.');
       const bt = $('#btSalvarPed'); bt.disabled = true;
       try {
         const j = await api('salvarPedido', { pedido });
         const i = S.pedidos.findIndex(p => p.id === j.pedido.id);
         if (i >= 0) S.pedidos[i] = j.pedido; else S.pedidos.push(j.pedido);
-        aviso(PED.editId ? 'Pedido atualizado.' : `Pedido para ${j.pedido.empresa} salvo.`);
+        aviso(PED.editId ? 'Cotação atualizada.' : 'Cotação salva.');
         limparPedido(); renderPedidos();
       } catch (err) { aviso(err.message, 6000); }
       bt.disabled = false;
@@ -992,29 +1053,33 @@ function renderPedidos() {
     limparPedido();
   }
   // sugestões: empresas e itens que já existem no site
-  $('#dlEmpresas').innerHTML = unicos(S.notas.flatMap(n => [n.empresa, n.razaoSocial]).concat(S.pedidos.map(p => p.empresa)))
+  $('#dlEmpresas').innerHTML = unicos(S.notas.flatMap(n => [n.empresa, n.razaoSocial]).concat(S.pedidos.flatMap(p => empresasDoPedido(p).map(e => e.nome))))
     .map(v => `<option value="${esc(v)}">`).join('');
   $('#dlItensPed').innerHTML = unicos(S.itens.map(i => i.descricao).concat(S.pedidos.flatMap(p => itensDoPedido(p).map(i => i.descricao))))
     .map(v => `<option value="${esc(v)}">`).join('');
 
   const abertos = S.pedidos.filter(p => p.status !== 'recebido').sort((a, b) => String(b.data).localeCompare(String(a.data)));
   const recebidos = S.pedidos.filter(p => p.status === 'recebido').sort((a, b) => String(b.recebidoEm).localeCompare(String(a.recebidoEm)));
+  const empHtml = p => {
+    const l = empresasDoPedido(p), temVenc = l.some(e => e.efetivada);
+    return `<ul class="lista-emp">${l.map(e => `<li>${e.efetivada ? '<span class="chip ok">Comprada</span> ' : temVenc ? '<span class="chip falta">Não comprada</span> ' : ''}${esc(e.nome)}${!e.efetivada && temVenc && e.motivo ? `<br><span class="motivo">${esc(e.motivo)}</span>` : ''}</li>`).join('')}</ul>`;
+  };
   const itensHtml = p => `<ul class="pedido-itens">${itensDoPedido(p).map(i => `<li>${esc(i.descricao)}${i.qtde ? ` <small>(${esc(i.qtde)})</small>` : ''}</li>`).join('')}</ul>`;
 
   const porProj = PROJETOS.map(pr => `${pr}: ${abertos.filter(p => p.projeto === pr).length}`).join(', ');
   $('#listaPed').innerHTML = `<h3>Aguardando chegada (${abertos.length}) <small class="rotulo" style="font-weight:500">${porProj}</small></h3>` + (abertos.length
     ? `<p class="sub" style="margin-bottom:12px">Marque “Chegou” quando o material for entregue. O pedido sai desta lista e vai para os recebidos.</p>
-      <div class="rolagem"><table><thead><tr><th>Baixa</th><th>Projeto</th><th>Data</th><th>Empresa</th><th>Itens</th><th></th></tr></thead><tbody>
+      <div class="rolagem"><table><thead><tr><th>Baixa</th><th>Projeto</th><th>Data</th><th>Empresas</th><th>Itens</th><th></th></tr></thead><tbody>
       ${abertos.map(p => `<tr><td class="chegou"><label><input type="checkbox" data-chegou="${p.id}"> Chegou</label></td>
-        <td>${esc(p.projeto || '–')}</td><td>${dataBR(p.data)}</td><td>${esc(p.empresa)}</td><td>${itensHtml(p)}</td>
+        <td>${esc(p.projeto || '–')}</td><td>${dataBR(p.data)}</td><td>${empHtml(p)}</td><td>${itensHtml(p)}</td>
         <td><div class="acoes-linha" style="margin:0"><button type="button" class="botao sec peq" data-editar="${p.id}">Editar</button>
         <button type="button" class="botao sec peq" data-email="${p.id}">Copiar e-mail</button></div></td></tr>`).join('')}
       </tbody></table></div>`
     : '<p class="vazio">Nenhum pedido aguardando chegada.</p>');
 
   $('#recebPed').innerHTML = `<summary>Pedidos recebidos (${recebidos.length})</summary>` + (recebidos.length
-    ? `<div class="rolagem"><table><thead><tr><th>Projeto</th><th>Pedido</th><th>Chegou em</th><th>Empresa</th><th>Itens</th><th></th></tr></thead><tbody>
-      ${recebidos.map(p => `<tr><td>${esc(p.projeto || '–')}</td><td>${dataBR(p.data)}</td><td>${dataBR(p.recebidoEm)}</td><td>${esc(p.empresa)}</td><td>${itensHtml(p)}</td>
+    ? `<div class="rolagem"><table><thead><tr><th>Projeto</th><th>Pedido</th><th>Chegou em</th><th>Empresas</th><th>Itens</th><th></th></tr></thead><tbody>
+      ${recebidos.map(p => `<tr><td>${esc(p.projeto || '–')}</td><td>${dataBR(p.data)}</td><td>${dataBR(p.recebidoEm)}</td><td>${empHtml(p)}</td><td>${itensHtml(p)}</td>
         <td><button type="button" class="botao sec peq" data-desfazer="${p.id}">Desfazer baixa</button></td></tr>`).join('')}
       </tbody></table></div>`
     : '<p class="vazio">Nenhum pedido recebido ainda.</p>');
@@ -1025,7 +1090,7 @@ function renderPedidos() {
       const j = await api('receberPedido', { pedidoId: id, recebido });
       const i = S.pedidos.findIndex(p => p.id === id); S.pedidos[i] = j.pedido;
       renderPedidos();
-      aviso(recebido ? `Baixa registrada: pedido de ${j.pedido.empresa}.` : 'Baixa desfeita. O pedido voltou para a lista.');
+      aviso(recebido ? `Baixa registrada: ${j.pedido.empresa}.` : 'Baixa desfeita. O pedido voltou para a lista.');
     } catch (err) { alvo.disabled = false; if (alvo.type === 'checkbox') alvo.checked = !recebido; aviso(err.message, 6000); }
   };
   $('#listaPed').querySelectorAll('[data-chegou]').forEach(c => c.onchange = () => { c.closest('tr').style.opacity = .35; baixa(c.dataset.chegou, true, c); });
